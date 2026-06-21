@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Search, Edit, Trash2, Languages } from 'lucide-react'
+import { Plus, Search, Edit, Trash2, Languages, Sparkles, Volume2, VolumeX, Loader2, Shuffle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { getIdioms, createIdiom, updateIdiom, deleteIdiom, searchIdioms } from '@/actions/idioms'
+import { idiomAutoFill, idiomGenerateRandom } from '@/actions/ai'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,6 +13,39 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { LoadingSpinner } from '@/components/ui/loading'
 import type { Idiom } from '@/types/database'
 
+interface IdiomFormFields {
+  idiom: string
+  meaning: string
+  bangla_meaning: string
+  example: string
+  notes: string
+}
+
+const emptyForm: IdiomFormFields = {
+  idiom: '',
+  meaning: '',
+  bangla_meaning: '',
+  example: '',
+  notes: '',
+}
+
+function parseIdiomData(text: string, prefix: string): Partial<IdiomFormFields> {
+  const dataMatch = text.match(/\[DATA\]([\s\S]*?)\[\/DATA\]/)
+  if (!dataMatch) return {}
+  const block = dataMatch[1]
+  const get = (key: string) => {
+    const match = block.match(new RegExp(`^${key}:\\s*([\\s\\S]*?)$`, 'm'))
+    return match ? match[1].trim() : ''
+  }
+  return {
+    [prefix === 'idiom' ? 'idiom' : 'idiom']: get('idiom') || undefined,
+    meaning: get('meaning'),
+    bangla_meaning: get('bangla_meaning'),
+    example: get('example'),
+    notes: get('notes'),
+  }
+}
+
 export default function IdiomsPage() {
   const [idioms, setIdioms] = useState<Idiom[]>([])
   const [loading, setLoading] = useState(true)
@@ -19,6 +53,10 @@ export default function IdiomsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingIdiom, setEditingIdiom] = useState<Idiom | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [form, setForm] = useState<IdiomFormFields>(emptyForm)
+  const [autoFilling, setAutoFilling] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [speakingId, setSpeakingId] = useState<string | null>(null)
 
   const fetchIdioms = useCallback(async () => {
     setLoading(true)
@@ -35,6 +73,18 @@ export default function IdiomsPage() {
   useEffect(() => {
     fetchIdioms()
   }, [fetchIdioms])
+
+  const speakIdiom = useCallback((text: string, id: string) => {
+    if (!window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'en-US'
+    utterance.rate = 0.9
+    utterance.onstart = () => setSpeakingId(id)
+    utterance.onend = () => setSpeakingId(null)
+    utterance.onerror = () => setSpeakingId(null)
+    window.speechSynthesis.speak(utterance)
+  }, [])
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) {
@@ -54,9 +104,19 @@ export default function IdiomsPage() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (!form.idiom.trim() || !form.meaning.trim()) {
+      toast.error('Idiom and meaning are required')
+      return
+    }
     setSubmitting(true)
     try {
-      const formData = new FormData(e.currentTarget)
+      const formData = new FormData()
+      formData.set('idiom', form.idiom)
+      formData.set('meaning', form.meaning)
+      formData.set('bangla_meaning', form.bangla_meaning)
+      formData.set('example', form.example)
+      formData.set('notes', form.notes)
+
       if (editingIdiom) {
         await updateIdiom(editingIdiom.id, formData)
         toast.success('Idiom updated')
@@ -85,13 +145,53 @@ export default function IdiomsPage() {
     }
   }
 
+  const handleAutoFill = async () => {
+    const idiom = form.idiom.trim()
+    if (!idiom || idiom.length < 2) return
+    setAutoFilling(true)
+    try {
+      const result = await idiomAutoFill(idiom)
+      const data = parseIdiomData(result, 'idiom')
+      if (data.meaning) {
+        setForm((prev) => ({ ...prev, ...data }))
+      }
+    } catch {
+      toast.error('Auto-fill failed. Try again.')
+    } finally {
+      setAutoFilling(false)
+    }
+  }
+
+  const handleGenerateRandom = async () => {
+    setGenerating(true)
+    try {
+      const result = await idiomGenerateRandom()
+      const data = parseIdiomData(result, 'random')
+      if (data.idiom && data.meaning) {
+        setForm((prev) => ({ ...prev, ...data }))
+      }
+    } catch {
+      toast.error('Failed to generate idiom')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
   const openCreate = () => {
     setEditingIdiom(null)
+    setForm(emptyForm)
     setModalOpen(true)
   }
 
   const openEdit = (idiom: Idiom) => {
     setEditingIdiom(idiom)
+    setForm({
+      idiom: idiom.idiom,
+      meaning: idiom.meaning,
+      bangla_meaning: idiom.bangla_meaning || '',
+      example: idiom.example || '',
+      notes: idiom.notes || '',
+    })
     setModalOpen(true)
   }
 
@@ -135,7 +235,21 @@ export default function IdiomsPage() {
             <Card key={idiom.id}>
               <CardContent className="flex items-start justify-between gap-4">
                 <div className="space-y-2 flex-1">
-                  <h3 className="text-lg font-semibold text-gray-900">{idiom.idiom}</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-semibold text-gray-900">{idiom.idiom}</h3>
+                    <button
+                      type="button"
+                      onClick={() => speakIdiom(idiom.idiom, `idiom-${idiom.id}`)}
+                      className="p-1 rounded hover:bg-gray-100 transition-colors"
+                      title="Hear pronunciation"
+                    >
+                      {speakingId === `idiom-${idiom.id}` ? (
+                        <VolumeX className="w-4 h-4 text-blue-500" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 text-gray-400" />
+                      )}
+                    </button>
+                  </div>
                   <p className="text-sm text-gray-600">{idiom.meaning}</p>
                   {idiom.bangla_meaning && (
                     <p className="text-sm text-gray-500">{idiom.bangla_meaning}</p>
@@ -168,28 +282,53 @@ export default function IdiomsPage() {
         size="lg"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="Idiom"
-            name="idiom"
-            defaultValue={editingIdiom?.idiom || ''}
-            required
-          />
+          {!editingIdiom && (
+            <div className="flex items-center gap-2 pb-2">
+              <Button type="button" variant="secondary" size="sm" onClick={handleGenerateRandom} loading={generating}>
+                <Shuffle className="w-4 h-4" />
+                Random
+              </Button>
+            </div>
+          )}
+          <div className="space-y-1">
+            <Input
+              label="Idiom"
+              value={form.idiom}
+              onChange={(e) => setForm((prev) => ({ ...prev, idiom: e.target.value }))}
+              required
+            />
+            {!editingIdiom && (
+              <button
+                type="button"
+                onClick={handleAutoFill}
+                disabled={autoFilling || form.idiom.trim().length < 2}
+                className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 disabled:text-gray-300 disabled:cursor-not-allowed"
+              >
+                {autoFilling ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3 h-3" />
+                )}
+                {autoFilling ? 'Filling...' : 'Auto Fill'}
+              </button>
+            )}
+          </div>
           <Input
             label="Meaning"
-            name="meaning"
-            defaultValue={editingIdiom?.meaning || ''}
+            value={form.meaning}
+            onChange={(e) => setForm((prev) => ({ ...prev, meaning: e.target.value }))}
             required
           />
           <Input
             label="Bangla Meaning"
-            name="bangla_meaning"
-            defaultValue={editingIdiom?.bangla_meaning || ''}
+            value={form.bangla_meaning}
+            onChange={(e) => setForm((prev) => ({ ...prev, bangla_meaning: e.target.value }))}
           />
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Example</label>
             <textarea
-              name="example"
-              defaultValue={editingIdiom?.example || ''}
+              value={form.example}
+              onChange={(e) => setForm((prev) => ({ ...prev, example: e.target.value }))}
               rows={3}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
@@ -197,8 +336,8 @@ export default function IdiomsPage() {
           <div className="space-y-1">
             <label className="block text-sm font-medium text-gray-700">Notes</label>
             <textarea
-              name="notes"
-              defaultValue={editingIdiom?.notes || ''}
+              value={form.notes}
+              onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
               rows={3}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />

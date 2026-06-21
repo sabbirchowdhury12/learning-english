@@ -1,150 +1,143 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Sparkles } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Modal } from '@/components/ui/modal'
-import {
-  grammarImproveExplanation,
-  grammarGenerateExamples,
-  grammarGeneratePractice,
-  grammarSimplify,
-  grammarTranslateBangla,
-} from '@/actions/ai'
+import { GrammarChat, type RuleData } from '@/components/grammar-chat'
+import { grammarChat } from '@/actions/ai'
+import { updateRule } from '@/actions/grammar'
 import type { GrammarRule } from '@/types/database'
 
 interface GrammarDetailClientProps {
   rule: GrammarRule & { grammar_categories: { name: string; slug: string } }
 }
 
-const aiActions = [
-  { key: 'improve', label: 'Improve Explanation', action: grammarImproveExplanation },
-  { key: 'examples', label: 'Generate Examples', action: grammarGenerateExamples },
-  { key: 'practice', label: 'Generate Practice Questions', action: grammarGeneratePractice },
-  { key: 'simplify', label: 'Simplify Content', action: grammarSimplify },
-  { key: 'translate', label: 'Translate to Bangla', action: grammarTranslateBangla },
-] as const
-
 export function GrammarDetailClient({ rule }: GrammarDetailClientProps) {
-  const [loadingKey, setLoadingKey] = useState<string | null>(null)
-  const [aiResponse, setAiResponse] = useState<string | null>(null)
-  const [modalTitle, setModalTitle] = useState('')
+  const router = useRouter()
+  const [pendingRule, setPendingRule] = useState<RuleData | null>(null)
+  const [saving, setSaving] = useState(false)
 
-  const handleAiAction = async (key: string, label: string, action: (title: string, description: string) => Promise<string>) => {
-    setLoadingKey(key)
-    setAiResponse(null)
+  const handleApply = async () => {
+    if (!pendingRule) return
+    setSaving(true)
     try {
-      const result = await action(rule.title, rule.description)
-      setAiResponse(result)
-      setModalTitle(label)
+      const formData = new FormData()
+      formData.set('title', pendingRule.title)
+      formData.set('slug', rule.slug)
+      formData.set('category_id', rule.category_id)
+      formData.set('description', pendingRule.description)
+      formData.set('examples', pendingRule.examples)
+      formData.set('common_mistakes', pendingRule.common_mistakes)
+      formData.set('notes', pendingRule.notes)
+
+      await updateRule(rule.id, formData)
+      toast.success('Rule updated')
+      setPendingRule(null)
+      router.refresh()
     } catch {
-      toast.error('AI request failed')
+      toast.error('Failed to update rule')
     } finally {
-      setLoadingKey(null)
+      setSaving(false)
     }
   }
 
-  return (
-    <>
-      <div className="space-y-6">
-        <div className="flex items-center gap-3">
-          <Badge>{rule.grammar_categories?.name}</Badge>
-        </div>
+  const currentRule = {
+    title: pendingRule?.title || rule.title,
+    description: pendingRule?.description || rule.description,
+    examples: pendingRule?.examples || rule.examples || '',
+    common_mistakes: pendingRule?.common_mistakes || rule.common_mistakes || '',
+    notes: pendingRule?.notes || rule.notes || '',
+  }
 
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <Badge>{rule.grammar_categories?.name}</Badge>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-lg font-semibold">Description</h2>
+        </CardHeader>
+        <CardContent>
+          <div
+            className="prose prose-sm max-w-none"
+            dangerouslySetInnerHTML={{ __html: currentRule.description }}
+          />
+        </CardContent>
+      </Card>
+
+      {currentRule.examples && (
         <Card>
           <CardHeader>
-            <h2 className="text-lg font-semibold">Description</h2>
+            <h2 className="text-lg font-semibold">Examples</h2>
           </CardHeader>
           <CardContent>
             <div
               className="prose prose-sm max-w-none"
-              dangerouslySetInnerHTML={{ __html: rule.description }}
+              dangerouslySetInnerHTML={{ __html: currentRule.examples }}
             />
           </CardContent>
         </Card>
+      )}
 
-        {rule.examples && (
-          <Card>
-            <CardHeader>
-              <h2 className="text-lg font-semibold">Examples</h2>
-            </CardHeader>
-            <CardContent>
-              <div
-                className="prose prose-sm max-w-none"
-                dangerouslySetInnerHTML={{ __html: rule.examples }}
-              />
-            </CardContent>
-          </Card>
-        )}
-
-        {rule.common_mistakes && (
-          <Card>
-            <CardHeader>
-              <h2 className="text-lg font-semibold">Common Mistakes</h2>
-            </CardHeader>
-            <CardContent>
-              <div
-                className="prose prose-sm max-w-none"
-                dangerouslySetInnerHTML={{ __html: rule.common_mistakes }}
-              />
-            </CardContent>
-          </Card>
-        )}
-
-        {rule.notes && (
-          <Card>
-            <CardHeader>
-              <h2 className="text-lg font-semibold">Notes</h2>
-            </CardHeader>
-            <CardContent>
-              <div
-                className="prose prose-sm max-w-none"
-                dangerouslySetInnerHTML={{ __html: rule.notes }}
-              />
-            </CardContent>
-          </Card>
-        )}
-
+      {currentRule.common_mistakes && (
         <Card>
           <CardHeader>
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-blue-600" />
-              <h2 className="text-lg font-semibold">AI Assistant</h2>
-            </div>
+            <h2 className="text-lg font-semibold">Common Mistakes</h2>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-wrap gap-2">
-              {aiActions.map(({ key, label, action }) => (
-                <Button
-                  key={key}
-                  variant="secondary"
-                  size="sm"
-                  loading={loadingKey === key}
-                  onClick={() => handleAiAction(key, label, action)}
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {label}
-                </Button>
-              ))}
-            </div>
+            <div
+              className="prose prose-sm max-w-none"
+              dangerouslySetInnerHTML={{ __html: currentRule.common_mistakes }}
+            />
           </CardContent>
         </Card>
-      </div>
+      )}
 
-      <Modal
-        open={!!aiResponse}
-        onClose={() => { setAiResponse(null); setModalTitle('') }}
-        title={modalTitle}
-        size="lg"
-      >
-        <div
-          className="prose prose-sm max-w-none"
-          dangerouslySetInnerHTML={{ __html: aiResponse || '' }}
-        />
-      </Modal>
-    </>
+      {currentRule.notes && (
+        <Card>
+          <CardHeader>
+            <h2 className="text-lg font-semibold">Notes</h2>
+          </CardHeader>
+          <CardContent>
+            <div
+              className="prose prose-sm max-w-none"
+              dangerouslySetInnerHTML={{ __html: currentRule.notes }}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-blue-600" />
+            <h2 className="text-lg font-semibold">AI Assistant</h2>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <GrammarChat
+            title="Chat with AI"
+            onSend={async (messages, message) => {
+              return grammarChat(currentRule, messages.slice(0, -1), message)
+            }}
+            onRuleUpdate={(ruleData) => setPendingRule(ruleData)}
+          />
+          {pendingRule && (
+            <div className="mt-4 flex justify-end">
+              <Button onClick={handleApply} loading={saving}>
+                <Sparkles className="w-4 h-4" />
+                Apply Changes
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   )
 }

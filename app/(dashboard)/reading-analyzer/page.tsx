@@ -6,6 +6,7 @@ import { articleAnalyze } from '@/actions/ai'
 import { createVocabulary } from '@/actions/vocabulary'
 import { createIdiom } from '@/actions/idioms'
 import { createPhrasalVerb } from '@/actions/phrasal-verbs'
+import { fetchUrlContent } from '@/actions/fetch-url'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -65,20 +66,6 @@ interface AnalysisResult {
   grammarPatterns: GrammarPatternItem[]
 }
 
-function extractTextFromHTML(html: string): string {
-  const text = html
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, '')
-    .replace(/<header[^>]*>[\s\S]*?<\/header>/gi, '')
-    .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&[^;]+;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.slice(0, 8000)
-}
-
 export default function ReadingAnalyzerPage() {
   const [url, setUrl] = useState('')
   const [articleText, setArticleText] = useState('')
@@ -102,12 +89,7 @@ export default function ReadingAnalyzerPage() {
         }
 
         try {
-          const response = await fetch(trimmedUrl)
-          if (!response.ok) {
-            throw new Error(`Failed to fetch: ${response.status} ${response.statusText}`)
-          }
-          const html = await response.text()
-          content = extractTextFromHTML(html)
+          content = await fetchUrlContent(trimmedUrl)
           if (!content) {
             throw new Error('Could not extract text from the page')
           }
@@ -124,7 +106,12 @@ export default function ReadingAnalyzerPage() {
       }
 
       const response = await articleAnalyze(content, url.trim())
-      const parsed: AnalysisResult = JSON.parse(response)
+      const cleaned = response
+        .replace(/```json\s*/gi, '')
+        .replace(/```\s*$/gi, '')
+        .replace(/```/g, '')
+        .trim()
+      const parsed: AnalysisResult = JSON.parse(cleaned)
       setResults(parsed)
       toast.success('Article analyzed successfully!')
     } catch (err) {

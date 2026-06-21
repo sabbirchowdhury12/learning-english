@@ -1,6 +1,7 @@
 import OpenAI from 'openai'
 import * as grammarPrompts from '@/lib/prompts/grammar'
 import * as vocabularyPrompts from '@/lib/prompts/vocabulary'
+import * as idiomsPrompts from '@/lib/prompts/idioms'
 import * as readingPrompts from '@/lib/prompts/reading'
 import * as sentencePrompts from '@/lib/prompts/sentence'
 import type { AIServiceConfig } from '@/types'
@@ -57,6 +58,32 @@ export async function translateGrammarToBangla(title: string, description: strin
   return callAI(grammarPrompts.TRANSLATE_BANGLA(title, description), { max_tokens: 2000 })
 }
 
+export async function chatWithRule(
+  title: string,
+  description: string,
+  examples: string,
+  commonMistakes: string,
+  notes: string,
+  history: string,
+  message: string,
+) {
+  return callAI(
+    grammarPrompts.CHAT_WITH_RULE(title, description, examples, commonMistakes, notes, history, message),
+    { max_tokens: 4000 },
+  )
+}
+
+export async function createRuleFromChat(
+  categoryName: string,
+  history: string,
+  message: string,
+) {
+  return callAI(
+    grammarPrompts.CREATE_RULE_FROM_CHAT(categoryName, history, message),
+    { max_tokens: 4000 },
+  )
+}
+
 export async function generateVocabularyExample(word: string, meaning: string) {
   return callAI(vocabularyPrompts.GENERATE_EXAMPLE(word, meaning))
 }
@@ -81,6 +108,18 @@ export async function translateVocabularyToBangla(word: string, meaning: string)
   return callAI(vocabularyPrompts.TRANSLATE_BANGLA(word, meaning), { max_tokens: 2000 })
 }
 
+export async function autoFillVocab(word: string) {
+  return callAI(vocabularyPrompts.AUTO_FILL_VOCAB(word), { max_tokens: 2000 })
+}
+
+export async function autoFillIdiom(idiom: string) {
+  return callAI(idiomsPrompts.AUTO_FILL_IDIOM(idiom), { max_tokens: 2000 })
+}
+
+export async function generateRandomIdiom() {
+  return callAI(idiomsPrompts.GENERATE_RANDOM_IDIOM(), { max_tokens: 2000 })
+}
+
 export async function analyzeArticle(content: string, url: string) {
   return callAI(readingPrompts.ANALYZE_ARTICLE(content, url), { max_tokens: 4000, temperature: 0.3 })
 }
@@ -91,6 +130,11 @@ export async function explainSentence(sentence: string) {
 
 export async function breakdownSentence(sentence: string) {
   return callAI(sentencePrompts.BREAKDOWN_SENTENCE(sentence), { max_tokens: 2000 })
+}
+
+export async function generatePracticeText() {
+  const { GENERATE_PRACTICE_TEXT } = await import('@/lib/prompts/pronunciation')
+  return callAI(GENERATE_PRACTICE_TEXT, { temperature: 0.8, max_tokens: 100 })
 }
 
 export async function translateSentence(sentence: string) {

@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Trash2, Edit, ExternalLink } from 'lucide-react'
+import { Plus, Trash2, Edit, ExternalLink, Sparkles } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -12,8 +13,10 @@ import { Modal } from '@/components/ui/modal'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { TipTapEditor } from '@/components/editor'
+import { GrammarChat, type RuleData } from '@/components/grammar-chat'
 import { slugify } from '@/lib/utils'
 import { createCategory, deleteCategory, createRule, updateRule, deleteRule } from '@/actions/grammar'
+import { grammarCreateFromChat } from '@/actions/ai'
 import type { GrammarCategory, GrammarRule } from '@/types/database'
 
 interface GrammarPageClientProps {
@@ -101,7 +104,10 @@ export function GrammarPageClient({ categories, rules, error }: GrammarPageClien
           <CardHeader>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">Rules</h2>
-              <RuleFormModal categories={categories} />
+              <div className="flex items-center gap-2">
+                <AICreateRuleModal categories={categories} />
+                <RuleFormModal categories={categories} />
+              </div>
             </div>
           </CardHeader>
           <CardContent>
@@ -216,6 +222,143 @@ interface RuleFormModalProps {
   categories: GrammarCategory[]
   rule?: GrammarRule & { grammar_categories?: { name: string; slug: string } }
   mode?: 'create' | 'edit'
+}
+
+function AICreateRuleModal({ categories }: { categories: GrammarCategory[] }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [categoryId, setCategoryId] = useState('')
+  const [pendingRule, setPendingRule] = useState<RuleData | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
+
+  const categoryName = categories.find((c) => c.id === categoryId)?.name || ''
+
+  const handleSave = async () => {
+    if (!pendingRule || !categoryId) return
+    setSaving(true)
+    try {
+      const formData = new FormData()
+      formData.set('title', pendingRule.title)
+      formData.set('slug', pendingRule.title ? slugify(pendingRule.title) : '')
+      formData.set('category_id', categoryId)
+      formData.set('description', pendingRule.description)
+      formData.set('examples', pendingRule.examples)
+      formData.set('common_mistakes', pendingRule.common_mistakes)
+      formData.set('notes', pendingRule.notes)
+
+      await createRule(formData)
+      toast.success('Rule created')
+      setOpen(false)
+      setPendingRule(null)
+      setCategoryId('')
+      setShowPreview(false)
+      router.refresh()
+    } catch {
+      toast.error('Failed to create rule')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleReset = () => {
+    setPendingRule(null)
+    setShowPreview(false)
+  }
+
+  return (
+    <>
+      <Button onClick={() => setOpen(true)} variant="secondary" size="sm">
+        <Sparkles className="w-4 h-4" />
+        AI Create
+      </Button>
+
+      <Modal open={open} onClose={() => { setOpen(false); handleReset() }} title="Create Rule with AI" size="xl">
+        {!showPreview ? (
+          <div className="space-y-4">
+            <Select
+              label="Category"
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              required
+            />
+            {categoryId && (
+              <GrammarChat
+                title="Describe the rule you want"
+                onSend={async (messages, message) => {
+                  return grammarCreateFromChat(categoryName, messages.slice(0, -1), message)
+                }}
+                onRuleUpdate={(ruleData) => {
+                  setPendingRule(ruleData)
+                  setShowPreview(true)
+                }}
+              />
+            )}
+            {!categoryId && (
+              <p className="text-sm text-gray-400 text-center py-8">Select a category first, then ask AI to create a rule.</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-sm text-gray-500">
+              <Sparkles className="w-4 h-4 text-blue-600" />
+              <span>AI generated the following rule. You can save it or chat further.</span>
+            </div>
+
+            {pendingRule && (
+              <>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+                  <Input value={pendingRule.title} readOnly />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                  <div className="prose prose-sm max-w-none p-3 border border-gray-200 rounded-lg bg-gray-50"
+                    dangerouslySetInnerHTML={{ __html: pendingRule.description }} />
+                </div>
+                {pendingRule.examples && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Examples</label>
+                    <div className="prose prose-sm max-w-none p-3 border border-gray-200 rounded-lg bg-gray-50"
+                      dangerouslySetInnerHTML={{ __html: pendingRule.examples }} />
+                  </div>
+                )}
+                {pendingRule.common_mistakes && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Common Mistakes</label>
+                    <div className="prose prose-sm max-w-none p-3 border border-gray-200 rounded-lg bg-gray-50"
+                      dangerouslySetInnerHTML={{ __html: pendingRule.common_mistakes }} />
+                  </div>
+                )}
+                {pendingRule.notes && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                    <div className="prose prose-sm max-w-none p-3 border border-gray-200 rounded-lg bg-gray-50"
+                      dangerouslySetInnerHTML={{ __html: pendingRule.notes }} />
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="flex justify-between gap-3 pt-2">
+              <Button type="button" variant="secondary" onClick={handleReset}>
+                Chat More
+              </Button>
+              <div className="flex gap-3">
+                <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={handleSave} loading={saving}>
+                  Save Rule
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  )
 }
 
 function RuleFormModal({ categories, rule, mode = 'create' }: RuleFormModalProps) {

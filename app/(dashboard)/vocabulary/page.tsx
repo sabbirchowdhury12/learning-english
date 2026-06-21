@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useCallback } from 'react'
 import { toast } from 'react-hot-toast'
-import { Plus, Search, Heart, Edit, Trash2, Sparkles, Star, Volume2 } from 'lucide-react'
+import { Plus, Search, Heart, Edit, Trash2, Sparkles, Star, Volume2, Loader2, VolumeX } from 'lucide-react'
 import { getVocabulary, createVocabulary, updateVocabulary, deleteVocabulary, toggleFavorite } from '@/actions/vocabulary'
 import {
   vocabGenerateExample,
@@ -11,6 +11,7 @@ import {
   vocabGenerateAntonyms,
   vocabCreatePractice,
   vocabTranslateBangla,
+  vocabAutoFill,
 } from '@/actions/ai'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -75,6 +76,59 @@ export default function VocabularyPage() {
   const [aiResult, setAiResult] = useState('')
   const [showAIResult, setShowAIResult] = useState(false)
   const [aiResultTitle, setAiResultTitle] = useState('')
+
+  const [autoFilling, setAutoFilling] = useState(false)
+  const [speakingId, setSpeakingId] = useState<string | null>(null)
+
+  const speakWord = useCallback((text: string, lang: string, id: string) => {
+    if (!window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = lang
+    utterance.rate = 0.9
+    utterance.onstart = () => setSpeakingId(id)
+    utterance.onend = () => setSpeakingId(null)
+    utterance.onerror = () => setSpeakingId(null)
+    window.speechSynthesis.speak(utterance)
+  }, [])
+
+  const parseVocabData = useCallback((text: string): Partial<VocabFormFields> => {
+    const dataMatch = text.match(/\[DATA\]([\s\S]*?)\[\/DATA\]/)
+    if (!dataMatch) return {}
+    const block = dataMatch[1]
+    const get = (key: string) => {
+      const match = block.match(new RegExp(`^${key}:\\s*([\\s\\S]*?)$`, 'm'))
+      return match ? match[1].trim() : ''
+    }
+    return {
+      meaningEnglish: get('meaning_english'),
+      meaningBangla: get('meaning_bangla'),
+      banglaPronunciation: get('bangla_pronunciation'),
+      britishPronunciation: get('british_pronunciation'),
+      americanPronunciation: get('american_pronunciation'),
+      example: get('example'),
+      synonyms: get('synonyms'),
+      antonyms: get('antonyms'),
+      notes: get('notes'),
+    }
+  }, [])
+
+  const handleAutoFill = useCallback(async () => {
+    const word = form.word.trim()
+    if (!word || word.length < 2) return
+    setAutoFilling(true)
+    try {
+      const result = await vocabAutoFill(word)
+      const data = parseVocabData(result)
+      if (data.meaningEnglish) {
+        setForm((prev) => ({ ...prev, ...data }))
+      }
+    } catch {
+      toast.error('Auto-fill failed. Try again.')
+    } finally {
+      setAutoFilling(false)
+    }
+  }, [form.word, parseVocabData])
 
   useEffect(() => {
     loadVocabulary()
@@ -300,6 +354,18 @@ export default function VocabularyPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-lg font-semibold text-gray-900">{vocab.word}</h3>
                         <button
+                          type="button"
+                          onClick={() => speakWord(vocab.word, 'en-US', `word-${vocab.id}`)}
+                          className="p-1 rounded hover:bg-gray-100 transition-colors"
+                          title="Hear pronunciation"
+                        >
+                          {speakingId === `word-${vocab.id}` ? (
+                            <VolumeX className="w-4 h-4 text-blue-500" />
+                          ) : (
+                            <Volume2 className="w-4 h-4 text-gray-400" />
+                          )}
+                        </button>
+                        <button
                           onClick={() => handleToggleFavorite(vocab)}
                           className="p-1 rounded hover:bg-gray-100 transition-colors"
                         >
@@ -319,13 +385,34 @@ export default function VocabularyPage() {
                         </p>
                       )}
                       {pronunciationItems.length > 0 && (
-                        <div className="flex items-center gap-3 mt-2">
-                          <Volume2 className="w-3.5 h-3.5 text-gray-400" />
-                          {pronunciationItems.map((p) => (
-                            <span key={p.label} className="text-xs text-gray-500">
-                              <span className="font-medium">{p.label}:</span> /{p.value}/
-                            </span>
-                          ))}
+                        <div className="flex items-center gap-3 mt-2 flex-wrap">
+                          {pronunciationItems.map((p) => {
+                            const langMap: Record<string, string> = {
+                              Bangla: 'bn-BD',
+                              UK: 'en-GB',
+                              US: 'en-US',
+                            }
+                            const itemId = `pron-${vocab.id}-${p.label}`
+                            const isPlaying = speakingId === itemId
+                            const speakText = p.label === 'Bangla' ? p.value : vocab.word
+                            return (
+                              <span key={p.label} className="inline-flex items-center gap-1 text-xs text-gray-500">
+                                <button
+                                  type="button"
+                                  onClick={() => speakWord(speakText, langMap[p.label] || 'en-US', itemId)}
+                                  className="p-0.5 rounded hover:bg-gray-100 transition-colors"
+                                  title={`Hear ${p.label} pronunciation`}
+                                >
+                                  {isPlaying ? (
+                                    <VolumeX className="w-3.5 h-3.5 text-blue-500" />
+                                  ) : (
+                                    <Volume2 className="w-3.5 h-3.5 text-gray-400" />
+                                  )}
+                                </button>
+                                <span className="font-medium">{p.label}:</span> /{p.value}/
+                              </span>
+                            )
+                          })}
                         </div>
                       )}
                       {vocab.synonyms && (
@@ -390,12 +477,29 @@ export default function VocabularyPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Word *"
-              value={form.word}
-              onChange={(e) => updateFormField('word', e.target.value)}
-              required
-            />
+            <div className="space-y-1">
+              <Input
+                label="Word *"
+                value={form.word}
+                onChange={(e) => updateFormField('word', e.target.value)}
+                required
+              />
+              {formMode === 'create' && (
+                <button
+                  type="button"
+                  onClick={handleAutoFill}
+                  disabled={autoFilling || form.word.trim().length < 2}
+                  className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 disabled:text-gray-300 disabled:cursor-not-allowed"
+                >
+                  {autoFilling ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3" />
+                  )}
+                  {autoFilling ? 'Filling...' : 'Auto Fill Fields'}
+                </button>
+              )}
+            </div>
             <Input
               label="Meaning (English) *"
               value={form.meaningEnglish}

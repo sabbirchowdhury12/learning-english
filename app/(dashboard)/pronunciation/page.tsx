@@ -4,8 +4,8 @@ import { useState, useRef, useCallback } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { sentenceExplain } from '@/actions/ai'
-import { Mic, MicOff, Volume2, CheckCircle2, XCircle, AlertTriangle, Loader2, Sparkles } from 'lucide-react'
+import { sentenceExplain, generateRandomText } from '@/actions/ai'
+import { Mic, MicOff, Volume2, CheckCircle2, XCircle, AlertTriangle, Loader2, Sparkles, Shuffle } from 'lucide-react'
 
 type WordStatus = 'correct' | 'wrong' | 'missing' | 'extra'
 
@@ -92,6 +92,8 @@ export default function PronunciationPage() {
   const [comparison, setComparison] = useState<ComparisonResult | null>(null)
   const [aiFeedback, setAiFeedback] = useState<string | null>(null)
   const [isLoadingAI, setIsLoadingAI] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
   const [isSupported, setIsSupported] = useState(true)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
 
@@ -103,7 +105,7 @@ export default function PronunciationPage() {
     }
 
     const recognition = new SpeechRecognition()
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.interimResults = true
     recognition.lang = 'en-US'
 
@@ -119,7 +121,7 @@ export default function PronunciationPage() {
         }
       }
       if (finalTranscript) {
-        setSpokenText(finalTranscript)
+        setSpokenText((prev) => prev + finalTranscript)
         setInterimText('')
       }
       if (interimTranscript) {
@@ -133,8 +135,9 @@ export default function PronunciationPage() {
     }
 
     recognition.onend = () => {
-      setIsRecording(false)
-      setInterimText('')
+      if (recognitionRef.current === recognition) {
+        recognition.start()
+      }
     }
 
     recognition.start()
@@ -174,6 +177,47 @@ export default function PronunciationPage() {
     }
   }, [originalText])
 
+  const handleSpeak = useCallback((text?: string) => {
+    const content = text || originalText
+    if (!content.trim() || !window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(content)
+    utterance.lang = 'en-US'
+    utterance.rate = 0.9
+    utterance.pitch = 1
+    utterance.onstart = () => setIsSpeaking(true)
+    utterance.onend = () => setIsSpeaking(false)
+    utterance.onerror = () => setIsSpeaking(false)
+    window.speechSynthesis.speak(utterance)
+  }, [originalText])
+
+  const handleGenerateRandom = useCallback(async () => {
+    setIsGenerating(true)
+    try {
+      const text = await generateRandomText()
+      setOriginalText(text)
+      setSpokenText('')
+      setComparison(null)
+      setAiFeedback(null)
+    } catch {
+      const fallback = [
+        "The quick brown fox jumps over the lazy dog near the bank of the river.",
+        "She opened the book and began to read the first chapter with great interest.",
+        "Walking through the park in the morning is a wonderful way to start the day.",
+        "The restaurant serves delicious Italian food, especially their homemade pasta.",
+        "Scientists have discovered a new species of butterfly in the Amazon rainforest.",
+        "Please remember to bring your passport and vaccination records to the appointment.",
+        "The children played happily in the garden while their parents watched from the porch.",
+        "Learning a new language opens up opportunities to connect with people from different cultures.",
+        "The museum exhibition features paintings from the sixteenth century Renaissance period.",
+        "He carefully adjusted the camera settings before taking a photograph of the sunset.",
+      ]
+      setOriginalText(fallback[Math.floor(Math.random() * fallback.length)])
+    } finally {
+      setIsGenerating(false)
+    }
+  }, [])
+
   const statusColors: Record<WordStatus, string> = {
     correct: 'bg-green-100 text-green-800 border-green-200',
     wrong: 'bg-red-100 text-red-800 border-red-200',
@@ -194,7 +238,7 @@ export default function PronunciationPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Pronunciation Checker</h1>
-        <p className="text-gray-500 mt-1">Type a word, sentence, or paragraph, then speak it to compare your pronunciation.</p>
+        <p className="text-gray-500 mt-1">Type or generate random text, then speak it to compare your pronunciation.</p>
       </div>
 
       <Card>
@@ -215,6 +259,18 @@ export default function PronunciationPage() {
               rows={4}
               className="w-full rounded-lg border border-gray-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
             />
+            <div className="flex justify-end gap-2">
+              {originalText.trim() && (
+                <Button onClick={() => handleSpeak()} loading={isSpeaking} variant="ghost" size="sm" type="button">
+                  <Volume2 className="w-4 h-4" />
+                  {isSpeaking ? 'Playing...' : 'Play audio'}
+                </Button>
+              )}
+              <Button onClick={handleGenerateRandom} loading={isGenerating} variant="ghost" size="sm" type="button">
+                <Shuffle className="w-4 h-4" />
+                Generate random text
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -293,21 +349,35 @@ export default function PronunciationPage() {
             <div>
               <h3 className="text-sm font-medium text-gray-700 mb-3">Word-by-word comparison</h3>
               <div className="flex flex-wrap gap-2">
-                {comparison.words.map((w, i) => (
-                  <span
-                    key={i}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-sm font-medium ${statusColors[w.status]}`}
-                    title={
-                      w.status === 'wrong' ? 'Incorrect word' :
-                      w.status === 'missing' ? 'Word not spoken' :
-                      w.status === 'extra' ? 'Extra word spoken' :
-                      'Correct'
-                    }
-                  >
-                    {statusIcons[w.status]}
-                    {w.word}
-                  </span>
-                ))}
+                {comparison.words.map((w, i) => {
+                  const cleanWord = w.word.includes('→') ? w.word.split('→')[0].trim() : w.word
+                  const needsHelp = w.status === 'wrong' || w.status === 'missing'
+                  return (
+                    <span
+                      key={i}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-sm font-medium ${statusColors[w.status]}`}
+                      title={
+                        w.status === 'wrong' ? 'Incorrect word' :
+                        w.status === 'missing' ? 'Word not spoken' :
+                        w.status === 'extra' ? 'Extra word spoken' :
+                        'Correct'
+                      }
+                    >
+                      {statusIcons[w.status]}
+                      {w.word}
+                      {needsHelp && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleSpeak(cleanWord) }}
+                          className="ml-0.5 p-0.5 rounded hover:bg-black/10 transition-colors"
+                          title="Hear correct pronunciation"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  )
+                })}
               </div>
             </div>
           </CardContent>

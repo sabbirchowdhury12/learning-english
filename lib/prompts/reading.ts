@@ -5,6 +5,10 @@ URL: ${url}
 Content:
 ${content.slice(0, 8000)}
 
+IMPORTANT: Return ONLY raw JSON. Do NOT wrap in markdown code blocks or add any text before/after.
+
+Extract advanced and uncommon English words (IELTS/advanced level) for the vocabulary section — these should be words a learner is unlikely to know.
+
 Provide a JSON response with exactly these keys:
 {
   "summary": "A 3-4 sentence summary of the article",

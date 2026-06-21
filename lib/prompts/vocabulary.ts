@@ -46,6 +46,33 @@ Create 5 practice sentences using the word "${word}" at different difficulty lev
 Also provide the Bangla translation for each sentence.
 `
 
+export const AUTO_FILL_VOCAB = (word: string) => `
+You are a vocabulary assistant. Given an English word, provide all the following fields.
+
+Word: ${word}
+
+CRITICAL FIELD INSTRUCTIONS:
+- bangla_pronunciation: Write how the English word is pronounced in Bangla script (বাংলা লিপিতে ইংরেজি শব্দের উচ্চারণ). Example: for "Discrimination" write "ডিসক্রিমিনেশন", for "Beautiful" write "বিউটিফুল". This is NOT the Bangla translation of the meaning.
+- meaning_bangla: The Bangla translation/meaning of the word (শব্দটির বাংলা অর্থ).
+- All other fields should be in English.
+
+Respond with ONLY the data block in this exact format:
+
+[DATA]
+meaning_english: <clear English definition>
+meaning_bangla: <Bangla meaning of the word>
+bangla_pronunciation: <English word pronounced in Bangla script like ডিসক্রিমিনেশন>
+british_pronunciation: <British IPA or phonetic spelling>
+american_pronunciation: <American IPA or phonetic spelling>
+example: <one natural example sentence using the word>
+synonyms: <3-5 synonyms, comma separated>
+antonyms: <3-5 antonyms, comma separated>
+notes: <brief usage notes, register, or common collocations>
+[/DATA]
+
+If a field is not applicable, leave it empty but keep the field name.
+`
+
 export const TRANSLATE_BANGLA = (word: string, meaning: string) => `
 Translate and explain the word "${word}" (${meaning}) in Bangla:
 
